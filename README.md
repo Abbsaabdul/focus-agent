@@ -4,7 +4,7 @@ An agent for challenge 3.22. It runs the UCF browser TEM with the page's own key
 must prove the focus from that picture or say "cannot tell". Version 7, 16 December 2026.
 
 ## Use it
-Open https://did-it-really-focus.base44.app, choose a fault and press **Start the agent**. There is nothing to install
+Open https://focus-agent.abbasaabdul.workers.dev, choose a fault and press **Start the agent**. There is nothing to install
 and no account or key. Use Chrome on a computer with a graphics chip.
 
 To run the page from this folder, without Claude:
@@ -41,11 +41,13 @@ Worker accepts only pictures and a fixed list of step types, no free text.
 
 `web/study.html` asks Claude to judge 60 pictures by eye (20 good, 40 bad) and compares the answers with the truth.
 
-Tested so far (15 December):
-- Real Claude (Sonnet 5, through Base44), beam secretly off: it saw a black picture, read that BLANK was ON, switched the beam
-  back on and asked for a measurement, which proved the focus. The test credit then ran out and the fixed rules finished the run.
-- A stand-in that always claims success, both faults set: its false claim was stopped once, and the run ended truly in focus.
-- The path through the Anthropic API has been tested only with a stand-in server so far.
+Two live runs with Claude Opus 5.5 on the public page, 15 December (`results/claude_live_runs.json`):
+- Beam secretly off: Claude saw a black picture, read that BLANK was ON, switched the beam back on, measured, and claimed
+  correctly. 3 decisions, 127 seconds.
+- Both faults: Claude measured, turned STIG and FOCUS, measured again, and claimed correctly. 4 decisions, 107 seconds.
+
+A stand-in that always claims success was also tried, with both faults set. Its false claim was stopped once, and the run ended
+truly in focus.
 
 After the run, a referee compares the claim with what was secretly set. The agent never sees those values.
 
@@ -62,6 +64,19 @@ After the run, a referee compares the claim with what was secretly set. The agen
 
 The web checkers were compared with the Python ones. The edge check gave identical numbers on 72 fresh image pairs. The
 film check agreed within 3 nm of astigmatism on six real images.
+
+## Can Claude judge by eye?
+No. Claude saw 60 simulated pictures one at a time, without a measurement (`results/claude_by_eye_60.csv`):
+
+| Claude said | 20 good pictures | 40 bad pictures |
+|---|---|---|
+| In focus | 0 | 1 |
+| Not in focus | 20 | 39 |
+
+It called almost everything out of focus, so its eye could not tell good from bad. The picture check, run on the same 60
+faults, accepted all 20 good ones and passed 1 bad one: it measured 28 nm of astigmatism as just under the limit of 20. Claude used the same instructions as in a
+live run. They warn that a setting may have been changed secretly, which may make it more suspicious, and other instructions
+could give other numbers.
 
 ## Results
 "Bad" means true focus more than 20 nm from the -60 nm target, or true astigmatism above 20 nm.
@@ -94,7 +109,7 @@ In the 120 large-fault trials, trusting the focus knob passed 80 of 80 bad image
 - One photograph cannot show whether it is over or under focus.
 - The limit that rejects diffraction patterns was set from one example.
 - The trials ran in the page's own engine from Python. The four recorded runs used the page itself, from a local copy.
-- Claude has made only two real decisions so far. How often it judges wrongly by eye has not been measured yet.
+- Claude has finished only two live runs on the final page. The 60 pictures test its eye, not whole runs.
 
 ## Licence
 The simulator is by Chase Brown, University of Central Florida: https://github.com/cab-ucf/tem_sim, GPL-3.0-or-later,

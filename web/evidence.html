@@ -57,7 +57,10 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:11px 12p
 <div class="bar"><span>Trust the focus knob</span><div class="track"><i style="width:80%"></i>80</div></div>
 <div class="bar"><span>Trust the monitor</span><div class="track"><i style="width:40%"></i>40</div></div>
 <div class="bar"><span>Check the picture</span><div class="track"><i style="width:0"></i>0</div></div></div>
-<p>Harder tests followed.</p>
+<h3>Claude cannot judge the focus by eye</h3>
+<p>Claude saw 60 other simulated pictures, without a measurement. It called 59 of them out of focus, including all 20 good ones. On the same 60 faults, the picture check accepted all 20 good ones and passed one bad one, with 28 nm of astigmatism where the limit is 20. So Claude chooses the actions, but only the picture check can accept &ldquo;in focus&rdquo;.</p>
+<p class="soft">Claude had been warned that a setting may have been changed secretly, as in every live run.</p>
+<h3>Harder tests of the picture check</h3>
 <table><thead><tr><th>Test</th><th>Bad pictures passed</th><th>Good pictures accepted</th></tr></thead><tbody>
 <tr><td>Small faults, 0 to 60 nm</td><td>3 of 76, all within 4 nm of the limit</td><td>43 of 44</td></tr>
 <tr><td>Eight particles it had never seen</td><td>0 of 32</td><td>16 of 16</td></tr>

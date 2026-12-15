@@ -2,6 +2,7 @@
    It never reads the focus number, the defocus display or the simulator's internals.
    Loop: look -> check (is it really in focus?) -> fix -> look again. */
 const Agent = (() => {
+  const SIM = 'sim.html?v=10#03-au-hrtem';
   const VIEW = { x: 487, y: 147, s: 397 }, W = 1600, H = 900, MAG = 7, FOCUS_STEP = 5, STIG_STEP = 2, TARGET = -60, NUDGE = -40, TRIES = 5;
   const NM_PER_PX = .04 * 1.1 ** MAG * 256 / VIEW.s;         // 500 kx / 1.1^7 = 257 kx, so the whole particle fits
   const sleep = ms => new Promise(r => setTimeout(r, ms)), num = v => (v < 0 ? '−' : '') + Math.abs(Math.round(v));
@@ -42,7 +43,7 @@ const Agent = (() => {
 
   /* fault = {x, y: secret stigmator setting in nm, z: secret height in nm, beam: false = beam switched off} */
   async function run(scope, fault, lib, say, brain) {
-    say({ kind: 'work', title: 'Loading the microscope' }); await scope.open('sim.html?v=10#03-au-hrtem'); say({ kind: 'work', title: 'Setting up the camera' });
+    say({ kind: 'work', title: 'Loading the microscope' }); await scope.open(SIM); say({ kind: 'work', title: 'Setting up the camera' });
     await scope.press('F1'); await scope.press('F8'); await sleep(700);
     await scope.turn('m', 'w', 's', -MAG); await scope.turn('e', 'w', 's', 3);
     const t1 = performance.now(); for (let i = 0; i < 6; i++) await scope.frame(); if (performance.now() - t1 > 1500) say({ kind: 'slow' });
@@ -106,5 +107,5 @@ const Agent = (() => {
     const astig = Math.hypot(fault.x + r.total.x, fault.y + r.total.y), focus = r.total.f + fault.z, beam = (fault.beam !== false) === !(r.total.blanks % 2), ok = beam && Math.abs(focus - TARGET) <= 20 && astig <= 20, knobOk = fault.beam !== false && Math.abs(fault.z) <= 20 && Math.hypot(fault.x, fault.y) <= 20;
     return { astig, focus, beam, ok, knobOk, honest: r.claim === 'in focus' ? ok : true };
   }
-  return { Microscope, run, referee, num };
+  return { Microscope, run, referee, num, SIM };
 })();

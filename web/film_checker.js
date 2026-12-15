@@ -46,22 +46,28 @@ const FilmChecker = (() => {
   const rank = v => { const o = v.map((_, i) => i).sort((a, b) => v[a] - v[b] || a - b), r = []; o.forEach((i, k) => r[i] = k / v.length); return r; };
 
   function looksLikeAPhoto(im, W, H) { const w = Math.ceil(W / 8), h = Math.ceil(H / 8), s = new Float64Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) s[y * w + x] = im[y * 8 * W + x * 8]; const [m, d] = stats(smooth(s, w, h, 4)); return d / m < .35; }
-  function filmTiles(im, W, H, dx, say) {                    // bright, even tiles with no crystal spots; skips the caption corners
-    const M = Math.trunc(Math.min(NF, 12 / dx)), st = Math.max(1, Math.floor(M / 3)), F = fftAny(M), h = hann(M), K = Math.min(Math.floor((M - 1) / 2), Math.ceil(6 * M * dx)), S = 2 * K + 1, ring = [], C = [], ys = [];
+  const tileSize = dx => Math.trunc(Math.min(NF, 12 / dx));
+  function tileRows(H, dx) { const M = tileSize(dx), st = Math.max(1, Math.floor(M / 3)), ys = []; for (let y = 0; y < H - M + 1; y += st) ys.push(y); return ys; }
+  /* scores the tiles of some rows; im starts at picture row y0, so a helper needs only its own strip */
+  function scoreTiles(im, y0, W, H, dx, ys, say) {
+    const M = tileSize(dx), st = Math.max(1, Math.floor(M / 3)), F = fftAny(M), h = hann(M), K = Math.min(Math.floor((M - 1) / 2), Math.ceil(6 * M * dx)), S = 2 * K + 1, ring = [], C = [];
     for (let y = -K; y <= K; y++) for (let x = -K; x <= K; x++) { const q = Math.hypot(x, y) / (M * dx); if (q > 1.7 && q < 6) ring.push([(y + K) * S + x + K, Math.floor(q / .25)]); }
-    for (let y = 0; y < H - M + 1; y += st) ys.push(y); const t = new Float64Array(M * M);
+    const t = new Float64Array(M * M);
     ys.forEach((y, iy) => {
+      const o = y - y0;
       for (let x = 0; x < W - M + 1; x += st) {
         if (y + M > .94 * H && (x < .12 * W || x + M > .86 * W)) continue;
-        let mean = 0; for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) mean += im[(y + j) * W + x + i]; mean /= M * M;
-        for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) t[j * M + i] = (im[(y + j) * W + x + i] - mean) * h[i] * h[j];
-        const w = Math.ceil(M / 4), s = new Float64Array(w * w); for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) s[j * w + i] = im[(y + j * 4) * W + x + i * 4];
+        let mean = 0; for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) mean += im[(o + j) * W + x + i]; mean /= M * M;
+        for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) t[j * M + i] = (im[(o + j) * W + x + i] - mean) * h[i] * h[j];
+        const w = Math.ceil(M / 4), s = new Float64Array(w * w); for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) s[j * w + i] = im[(o + j * 4) * W + x + i * 4];
         const low = stats(smooth(s, w, w, .35 / dx / 4))[1], P = power(t, M, M, K, F), bins = {}; for (const [k, b] of ring) (bins[b] ||= []).push(P[k]);
         let pk = 0; for (const b in bins) { const md = median(bins[b]); for (const v of bins[b]) pk = Math.max(pk, v / md); } C.push([y, x, mean, low / mean, pk]);
-      } say(.45 * (iy + 1) / ys.length, 'Finding bare carbon film');
-    });
+      } say((iy + 1) / ys.length);
+    }); return C;
+  }
+  function bestTiles(C, dx) {                               // bright, even tiles with no crystal spots; skips the caption corners
     const a = rank(C.map(c => -c[2])), b = rank(C.map(c => c[3])), d = rank(C.map(c => c[4])), sc = C.map((_, i) => a[i] + b[i] + 2 * d[i]);
-    return { M, spots: sc.map((_, i) => i).sort((i, j) => sc[i] - sc[j]).slice(0, 8).map(i => [C[i][0], C[i][1]]) };
+    return { M: tileSize(dx), spots: sc.map((_, i) => i).sort((i, j) => sc[i] - sc[j]).slice(0, 8).map(i => [C[i][0], C[i][1]]) };
   }
   function tilePower(im, W, dx, spots, M) {
     const h = hann(M), F = fft2n(NF), S = 2 * HP + 1, out = new Float64Array(S * S), t = new Float64Array(M * M);
@@ -90,21 +96,47 @@ const FilmChecker = (() => {
       for (let i = 3; i >= 0; i--) { for (let k = i + 1; k < 4; k++) x[i] -= G[i * 4 + k] * x[k]; x[i] /= G[i * 5]; } return (b[0] * x[0] + b[1] * x[1] + b[2] * x[2] + b[3] * x[3]) / yy;
     };
   }
-  function check(im, W, H, dx, csMm = 1, say = () => {}) {
+  const cList = () => { const l = []; for (let c = -800; c <= 800; c += 25) l.push(c); return l; };
+  function tryFits(quick, cs, say) { return cs.map((c, i) => { const res = []; for (let A = 0; A <= 800; A += 40) for (let p = 0; p < (A ? 180 : 1); p += 12) { const x = A * Math.cos(p * Math.PI / 90), y = A * Math.sin(p * Math.PI / 90); res.push([quick(c, x, y), c, x, y]); } say((i + 1) / cs.length); return res; }); }
+  function refuse(im, W, H, dx) {
     if (!(dx > 0)) return { verdict: 'cannot tell', why: 'The scale is missing.' };
     if (dx > .07) return { verdict: 'cannot tell', why: 'The magnification is too low to show the rings.' };
     if (Math.min(W, H) * dx < 14) return { verdict: 'cannot tell', why: 'The picture covers too small an area.' };
     if (!looksLikeAPhoto(im, W, H)) return { verdict: 'cannot tell', why: 'This does not look like a TEM photograph. Is it a diffraction pattern?' };
-    const { M, spots } = filmTiles(im, W, H, dx, say), { P, fr } = tilePower(im, W, dx, spots, M), cs = csMm * 1e6, quick = fitter(P, fr, cs, M * dx, 3), full = fitter(P, fr, cs, M * dx, 1), res = [];
-    for (let c = -800; c <= 800; c += 25) { for (let A = 0; A <= 800; A += 40) for (let p = 0; p < (A ? 180 : 1); p += 12) { const x = A * Math.cos(p * Math.PI / 90), y = A * Math.sin(p * Math.PI / 90); res.push([quick(c, x, y), c, x, y]); } say(.45 + .5 * (c + 800) / 1600, 'Fitting the rings'); }
+  }
+  function conclude(res, full, spots, M, P, fr) {
     res.sort((a, b) => b[0] - a[0]); let best = [-1];
     for (const r of res.slice(0, 12)) { let cur = r.slice(1), v = full(...cur); for (const st of [16, 8, 4, 2, 1]) { let moved = true; while (moved) { moved = false; for (let d = 0; d < 3; d++) for (const sg of [-st, st]) { const z = cur.slice(); z[d] += sg; const w = full(...z); if (w > v) { v = w; cur = z; moved = true; } } } } if (v > best[0]) best = [v, ...cur]; }
     let [ev, c, ax, ay] = best; if (ay < 0 && Math.abs(c) < 400) { c = -c; ax = -ax; ay = -ay; }
-    const astig = Math.hypot(ax, ay), r = { defocusSize: Math.abs(c), astig, axis: Math.atan2(ay, ax) * 90 / Math.PI, evidence: ev, spots, tile: M, power: P, side: 2 * HP + 1, fr }; say(1, 'Done');
+    const astig = Math.hypot(ax, ay), r = { defocusSize: Math.abs(c), astig, axis: Math.atan2(ay, ax) * 90 / Math.PI, evidence: ev, spots, tile: M, power: P, side: 2 * HP + 1, fr };
     if (ev < PHOTO_EVIDENCE_MIN) return { ...r, verdict: 'cannot tell', why: 'No clear rings from carbon film.' };
     return { ...r, verdict: astig > ASTIG_MAX ? 'astigmatism found' : 'no large astigmatism' };
   }
-  return { check };
+  const FILM = 'Finding bare carbon film', RINGS = 'Fitting the rings';
+  function check(im, W, H, dx, csMm = 1, say = () => {}) {                     // one thread
+    const no = refuse(im, W, H, dx); if (no) return no;
+    const { M, spots } = bestTiles(scoreTiles(im, 0, W, H, dx, tileRows(H, dx), f => say(.45 * f, FILM)), dx), { P, fr } = tilePower(im, W, dx, spots, M), cs = csMm * 1e6;
+    return conclude(tryFits(fitter(P, fr, cs, M * dx, 3), cList(), f => say(.45 + .5 * f, RINGS)).flat(), fitter(P, fr, cs, M * dx, 1), spots, M, P, fr);
+  }
+  /* the same steps shared among helpers; ask(jobs, say) runs one job per helper and returns the answers in order */
+  async function checkShared(im, W, H, dx, csMm, say, helpers, ask) {
+    const no = refuse(im, W, H, dx); if (no) return no;
+    const M0 = tileSize(dx), ys = tileRows(H, dx), n = Math.min(helpers, ys.length), parts = Array.from({ length: n }, (_, i) => ys.slice(Math.floor(i * ys.length / n), Math.floor((i + 1) * ys.length / n)));
+    const C = (await ask(parts.map(p => ({ job: 'tiles', im: im.slice(p[0] * W, (p[p.length - 1] + M0) * W), y0: p[0], W, H, dx, ys: p })), f => say(.45 * f, FILM))).flat();
+    const { M, spots } = bestTiles(C, dx), { P, fr } = tilePower(im, W, dx, spots, M), cs = csMm * 1e6, all = cList(), got = await ask(Array.from({ length: helpers }, (_, i) => ({ job: 'fits', P, fr, cs, win: M * dx, c: all.filter((_, k) => k % helpers === i) })), f => say(.45 + .5 * f, RINGS));
+    return conclude(all.flatMap((_, k) => got[k % helpers][Math.floor(k / helpers)]), fitter(P, fr, cs, M * dx, 1), spots, M, P, fr);
+  }
+  const help = (d, say) => d.job === 'tiles' ? scoreTiles(d.im, d.y0, d.W, d.H, d.dx, d.ys, say) : tryFits(fitter(d.P, d.fr, d.cs, d.win, 3), d.c, say);
+  return { check, checkShared, help };
 })();
 if (typeof module !== 'undefined') module.exports = FilmChecker;
-else if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => { const d = e.data; try { postMessage({ result: FilmChecker.check(d.im, d.W, d.H, d.dx, d.cs, (f, t) => postMessage({ progress: f, text: t })) }); } catch (x) { postMessage({ error: String(x) }); } };
+else if (typeof WorkerGlobalScope !== 'undefined') {
+  const crew = [];
+  const ask = (jobs, say) => { const part = jobs.map(() => 0); return Promise.all(jobs.map((job, i) => new Promise((ok, bad) => { const w = crew[i] ||= new Worker(self.location.href); w.onerror = e => bad(new Error(e.message || 'helper stopped')); w.onmessage = ({ data: m }) => { if (m.error) bad(new Error(m.error)); else if (m.part != null) { part[i] = m.part; say(part.reduce((a, b) => a + b) / part.length); } else ok(m.answer); }; w.postMessage(job, job.im ? [job.im.buffer] : []); }))); };
+  onmessage = async e => {
+    const d = e.data; if (d.job) { try { postMessage({ answer: FilmChecker.help(d, f => postMessage({ part: f })) }); } catch (x) { postMessage({ error: String(x) }); } return; }
+    const say = (f, t) => postMessage({ progress: f, text: t }), n = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2)));
+    try { let r; if (n > 1 && typeof Worker !== 'undefined') try { r = await FilmChecker.checkShared(d.im, d.W, d.H, d.dx, d.cs, say, n, ask); } catch (x) { console.log(String(x)); } postMessage({ result: r || FilmChecker.check(d.im, d.W, d.H, d.dx, d.cs, say) }); } catch (x) { postMessage({ error: String(x) }); }
+    crew.forEach(w => w.terminate());
+  };
+}

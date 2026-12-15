@@ -4,6 +4,10 @@ const $ = id => document.getElementById(id), el = (t, c, s) => { const e = docum
 /* ---------- pages ---------- */
 function show() { const p = location.hash === '#photo-check' ? 'photo' : 'live'; document.querySelectorAll('[data-page]').forEach(s => s.hidden = s.dataset.page !== p); document.querySelectorAll('[data-tab]').forEach(a => a.dataset.tab === p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); fit(); }
 function fit() { const w = $('stage').clientWidth; if (w) $('sim').style.transform = `scale(${w / 1600})`; }
+/* fetch big files early: the microscope while the visitor reads, the example photo when its page is opened */
+const early = new Set(), soon = u => { if (early.has(u)) return; early.add(u); const l = document.createElement('link'); l.rel = 'prefetch'; l.href = u; document.head.append(l); };
+addEventListener('load', () => setTimeout(() => { soon(Agent.SIM.split('#')[0]); if (location.hash === '#photo-check') soon(EXAMPLE.url); }, 200)); addEventListener('hashchange', () => { if (location.hash === '#photo-check') soon(EXAMPLE.url); });
+document.querySelector('[data-tab=photo]').addEventListener('pointerenter', () => soon(EXAMPLE.url)); document.querySelector('nav a[href^=evidence]').addEventListener('pointerenter', () => soon('evidence.html'));
 addEventListener('hashchange', show); addEventListener('resize', fit); show();
 
 /* ---------- run the agent ---------- */
@@ -56,18 +60,18 @@ let photo = null, bar = null, worker = null; const cv = $('pic'), cx = cv.getCon
 function draw(boxes) { cx.drawImage(photo.bmp, 0, 0, cv.width, cv.height); const k = cv.width / photo.W; if (bar) { cx.strokeStyle = '#1d2bd8'; cx.lineWidth = 6; cx.beginPath(); cx.moveTo(bar[0], bar[1]); cx.lineTo(bar[2], bar[3]); cx.stroke(); } if (boxes) { cx.strokeStyle = '#fff'; cx.lineWidth = 4; for (const [y, x] of boxes.spots) cx.strokeRect(x * k, y * k, boxes.tile * k, boxes.tile * k); } }
 async function load(blob, known) {
   $('res').replaceChildren(); let bmp; try { bmp = await createImageBitmap(blob); } catch { $('res').append(el('p', 'no', 'This file could not be opened as a picture. Please save it as JPG or PNG first.')); return; }
-  photo = { bmp, W: bmp.width, H: bmp.height }; bar = null; $('drop').hidden = true; cv.hidden = false; cv.width = 1400; cv.height = Math.round(1400 * bmp.height / bmp.width); $('setup').hidden = false; if (known) { const k = cv.width / photo.W; bar = known.map(v => v * k); $('nm').value = 10; } draw(); barText();
+  photo = { bmp, W: bmp.width, H: bmp.height }; bar = null; $('drop').hidden = true; cv.hidden = false; cv.width = 1400; cv.height = Math.round(1400 * bmp.height / bmp.width); $('setup').hidden = false; if (known) { const k = cv.width / photo.W; bar = known.map(v => v * k); $('nm').value = 10; } marked = !!known; draw(); barText();
 }
 const barPx = () => bar ? Math.hypot(bar[2] - bar[0], bar[3] - bar[1]) * photo.W / cv.width : 0;
-function barText() { const p = barPx(), n = +$('nm').value; $('run').disabled = !(p > 10 && n > 0); $('bar').textContent = p > 10 ? `The bar is ${Math.round(p)} pixels long, so one pixel is ${(n / p).toFixed(4)} nm` : 'Not marked yet'; }
+let marked = false; function barText() { const p = barPx(), n = +$('nm').value; $('run').disabled = !(p > 10 && n > 0); $('bar').textContent = p > 10 ? `${marked ? 'Already marked for you. ' : ''}The bar is ${Math.round(p)} pixels long, so one pixel is ${(n / p).toFixed(4)} nm` : 'Not marked yet'; }
 let drag = false; const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
-cv.onpointerdown = e => { if (worker) return; drag = true; cv.setPointerCapture(e.pointerId); const p = at(e); bar = [...p, ...p]; }; cv.onpointermove = e => { if (!drag) return; const p = at(e); bar = [bar[0], bar[1], p[0], p[1]]; draw(); barText(); }; cv.onpointerup = () => { drag = false; barText(); }; $('nm').oninput = barText;
+cv.onpointerdown = e => { if (worker) return; drag = true; cv.setPointerCapture(e.pointerId); const p = at(e); bar = [...p, ...p]; marked = false; }; cv.onpointermove = e => { if (!drag) return; const p = at(e); bar = [bar[0], bar[1], p[0], p[1]]; draw(); barText(); }; cv.onpointerup = () => { drag = false; barText(); }; $('nm').oninput = barText;
 $('pick').onclick = () => $('file').click(); $('file').onchange = e => { if (e.target.files[0]) load(e.target.files[0]); e.target.value = ''; }; $('drop').ondragover = e => e.preventDefault(); $('drop').ondrop = e => { e.preventDefault(); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); };
 $('example').onclick = async () => { $('example').disabled = true; try { const r = await fetch(EXAMPLE.url); if (!r.ok) throw 0; await load(await r.blob(), EXAMPLE.bar); } catch { $('res').replaceChildren(el('p', 'no', 'The example did not load. Please check your connection and try again.')); } $('example').disabled = false; };
 $('again').onclick = () => { photo = bar = null; cv.hidden = true; $('drop').hidden = false; $('setup').hidden = true; $('res').replaceChildren(); };
 $('run').onclick = () => {
-  const { W, H, bmp } = photo, c = new OffscreenCanvas(W, H), x = c.getContext('2d'); x.drawImage(bmp, 0, 0); const d = x.getImageData(0, 0, W, H).data, im = new Float32Array(W * H); for (let i = 0; i < im.length; i++) im[i] = Math.round((299 * d[i * 4] + 587 * d[i * 4 + 1] + 114 * d[i * 4 + 2]) / 1000);
-  $('setup').hidden = true; $('busy').hidden = false; $('res').replaceChildren(); worker = new Worker('film_checker.js?v=10'); const end = () => { worker.terminate(); worker = null; $('busy').hidden = true; $('setup').hidden = false; };
+  const { W, H, bmp } = photo, c = new OffscreenCanvas(W, H), x = c.getContext('2d'); x.drawImage(bmp, 0, 0); const d = x.getImageData(0, 0, W, H).data, im = new Uint8Array(W * H); for (let i = 0; i < im.length; i++) im[i] = Math.round((299 * d[i * 4] + 587 * d[i * 4 + 1] + 114 * d[i * 4 + 2]) / 1000);
+  $('setup').hidden = true; $('busy').hidden = false; $('res').replaceChildren(); worker = new Worker('film_checker.js?v=11'); const end = () => { worker.terminate(); worker = null; $('busy').hidden = true; $('setup').hidden = false; };
   worker.onerror = () => { end(); $('res').append(el('p', 'no', 'The check stopped with an error. Please try again.')); };
   worker.onmessage = e => { const m = e.data; if (m.progress != null) { $('prog').value = m.progress; $('busyt').textContent = m.text; return; } end(); if (m.error) { $('res').append(el('p', 'no', 'The check stopped with an error: ' + m.error)); return; } window.lastPhoto = m.result; result(m.result); };
   worker.postMessage({ im, W, H, dx: +$('nm').value / barPx(), cs: 1 }, [im.buffer]);

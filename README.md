@@ -3,6 +3,8 @@
 An agent for challenge 3.22. It runs the UCF browser TEM with the page's own keys, looks at the camera picture, and
 must prove the focus from that picture or say "cannot tell". Version 7, 16 December 2026.
 
+Two-minute video: https://youtu.be/pPiMBHK0Wk8
+
 ## Use it
 Open https://focus-agent.abbasaabdul.workers.dev, choose a fault and press **Start the agent**. There is nothing to install
 and no account or key. Use Chrome on a computer with a graphics chip.
